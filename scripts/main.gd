@@ -29,6 +29,14 @@ const CHEST_OPEN_COST_STEP := 10
 const OPENED_CHEST_POP_TIME := 0.18
 const MERCHANT_PRICE_STEP := 20
 const HIT_FLASH_TIME := 0.62
+# Unit disk samples in the original x-major order.
+const SCYTHE_SAMPLES := [
+	Vector2(-1, 0),
+	Vector2(-0.5, -0.5), Vector2(-0.5, 0), Vector2(-0.5, 0.5),
+	Vector2(0, -1), Vector2(0, -0.5), Vector2.ZERO, Vector2(0, 0.5), Vector2(0, 1),
+	Vector2(0.5, -0.5), Vector2(0.5, 0), Vector2(0.5, 0.5),
+	Vector2(1, 0),
+]
 const NIGHTMARE_GATE_LIFE := 1.9
 const NIGHTMARE_GATE_VISUAL_SCALE := 0.36
 const NIGHTMARE_GATE_HIT_SCALE := 0.38
@@ -2694,30 +2702,35 @@ func _blood_scythe_visual_rect(effect: Dictionary) -> Dictionary:
 	var sprite_size := Vector2(radius * 1.70, radius * 1.70 * texture_size.y / texture_size.x)
 	var handle_anchor := Vector2(sprite_size.x * 0.62, sprite_size.y * 0.90)
 	var blade_local_angle := -2.42
+	var rotation_angle := angle - blade_local_angle
+	var axis := Vector2.RIGHT.rotated(rotation_angle)
+	var center := pivot + (sprite_size * 0.5 - handle_anchor).rotated(rotation_angle)
+	# Enclose the rotated sprite and pad for rounding at the edges.
+	var half_extents := (axis.abs() * sprite_size.x + axis.orthogonal().abs() * sprite_size.y) * 0.5 + Vector2.ONE * 0.01
 	return {
+		"bounds": Rect2(center - half_extents, half_extents * 2.0),
 		"pivot": pivot,
-		"angle": angle - blade_local_angle,
+		"angle": rotation_angle,
 		"size": sprite_size,
 		"anchor": handle_anchor,
 	}
 
 
 func _circle_overlaps_blood_scythe_rect(enemy_pos: Vector2, enemy_radius: float, rect_data: Dictionary) -> bool:
+	var bounds := rect_data["bounds"] as Rect2
+	if not bounds.grow(enemy_radius).has_point(enemy_pos):
+		return false
 	var pivot := rect_data["pivot"] as Vector2
 	var angle := float(rect_data["angle"])
 	var sprite_size := rect_data["size"] as Vector2
 	var handle_anchor := rect_data["anchor"] as Vector2
-	for sx in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-		for sy in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-			var sample_offset := Vector2(float(sx), float(sy))
-			if sample_offset.length() > 1.0:
-				continue
-			var sample_pos := enemy_pos + sample_offset * enemy_radius
-			var local := (sample_pos - pivot).rotated(-angle) + handle_anchor
-			if local.x < 0.0 or local.y < 0.0 or local.x > sprite_size.x or local.y > sprite_size.y:
-				continue
-			if _blood_scythe_local_point_is_opaque(local, sprite_size):
-				return true
+	for sample_offset: Vector2 in SCYTHE_SAMPLES:
+		var sample_pos := enemy_pos + sample_offset * enemy_radius
+		var local := (sample_pos - pivot).rotated(-angle) + handle_anchor
+		if local.x < 0.0 or local.y < 0.0 or local.x > sprite_size.x or local.y > sprite_size.y:
+			continue
+		if _blood_scythe_local_point_is_opaque(local, sprite_size):
+			return true
 	return false
 
 
